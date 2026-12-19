@@ -806,11 +806,24 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
         updatePayload['currentRideId'] = null;
       }
 
-      await FirebaseDatabase.instanceFor(
+      final driverRef = FirebaseDatabase.instanceFor(
         app: Firebase.app(),
         databaseURL:
             'https://flising-default-rtdb.asia-southeast1.firebasedatabase.app',
-      ).ref().child('drivers/${currentUser.uid}').update(updatePayload);
+      ).ref().child('drivers/${currentUser.uid}');
+
+      if (newStatus == true) {
+        await driverRef.onDisconnect().update({
+          'isOnline': false,
+          'latitude': null,
+          'longitude': null,
+          'lastUpdated': ServerValue.timestamp,
+        });
+      } else {
+        await driverRef.onDisconnect().cancel();
+      }
+
+      await driverRef.update(updatePayload);
 
       if (!mounted) return;
       setState(() {

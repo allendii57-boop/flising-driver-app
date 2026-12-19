@@ -302,6 +302,23 @@ class _DriverProfileState extends State<DriverProfile> {
                 width: double.infinity,
                 child: OutlinedButton.icon(
                   onPressed: () async {
+                    final user = FirebaseAuth.instance.currentUser;
+                    if (user != null) {
+                      try {
+                        final driverRef = FirebaseDatabase.instanceFor(
+                          app: Firebase.app(),
+                          databaseURL: 'https://flising-default-rtdb.asia-southeast1.firebasedatabase.app',
+                        ).ref('drivers/${user.uid}');
+                        await driverRef.update({
+                          'isOnline': false,
+                          'latitude': null,
+                          'longitude': null,
+                          'currentRideId': null,
+                          'lastUpdated': ServerValue.timestamp,
+                        }).timeout(const Duration(seconds: 5));
+                        await driverRef.onDisconnect().cancel();
+                      } catch (_) {}
+                    }
                     await FirebaseAuth.instance.signOut();
                     if (!context.mounted) return;
                     Navigator.pushAndRemoveUntil(
