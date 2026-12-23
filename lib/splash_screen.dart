@@ -81,7 +81,7 @@ class _SplashScreenState extends State<SplashScreen>
             children: [
               const Spacer(),
               Image.asset(
-                'assets/images/flising_mark.png',
+                'assets/images/driver_logo.png',
                 width: MediaQuery.of(context).size.width * 0.6,
               ),
               const SizedBox(height: 12),

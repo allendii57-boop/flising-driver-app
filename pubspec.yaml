@@ -2,8 +2,7 @@ name: flising_driver
 description: Premium ride hailing platform for drivers.
 publish_to: 'none'
 
-version: 1.0.1+3
-
+version: 1.0.2+4
 environment:
   sdk: '>=3.0.0 <4.0.0'
 
@@ -42,11 +41,12 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
-  flutter_launcher_icons: ^0.13.1
+  flutter_launcher_icons: 0.14.4
 
 flutter:
   uses-material-design: true
   assets:
+    - assets/images/
     - assets/images/flising_logo.png
     - assets/images/flising_new_logo.jpg
     - assets/images/map_marker.png
@@ -57,5 +57,7 @@ flutter:
 flutter_launcher_icons:
   android: true
   ios: false
-  image_path: "assets/images/app_icon.png"
-  min_sdk_android: 21
+  image_path: "assets/images/driver_icon.png"
+  adaptive_icon_background: "#14191F"
+  adaptive_icon_foreground: "assets/images/driver_logo.png"
+  adaptive_icon_foreground_inset: 22

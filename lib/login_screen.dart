@@ -236,8 +236,8 @@ class _LoginScreenState extends State<LoginScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Image.asset(
-                  'assets/images/flising_mark.png',
-                  height: 80,
+                  'assets/images/driver_logo.png',
+                  height: 110,
                   fit: BoxFit.contain,
                   errorBuilder: (_, __, ___) =>
                       Icon(Icons.local_taxi, size: 80, color: flisingOrange),
