@@ -1,3 +1,4 @@
+import 'verify_email_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -154,13 +155,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
         'registeredAt': ServerValue.timestamp,
       });
       await userCredential.user?.sendEmailVerification();
-      await _auth.signOut();
 
       if (!mounted) return;
-      Navigator.pushReplacementNamed(context, '/login');
-      _showSnack(
-        'Account created! Check your email to verify before logging in.',
-        isError: false,
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const VerifyEmailScreen(initialEmailSent: true),
+        ),
       );
     } on FirebaseAuthException catch (e) {
       try {

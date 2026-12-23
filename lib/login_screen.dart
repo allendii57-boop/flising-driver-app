@@ -1,3 +1,4 @@
+import 'verify_email_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -55,9 +56,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
       // ✅ SECURITY GATE — block unverified drivers
       if (!refreshed.emailVerified) {
-        await FirebaseAuth.instance.signOut();
         if (!mounted) return;
-        _showVerificationDialog();
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const VerifyEmailScreen()),
+        );
         return;
       }
 

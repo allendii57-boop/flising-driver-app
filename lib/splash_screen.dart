@@ -1,3 +1,4 @@
+import 'verify_email_screen.dart';
 import 'package:flutter/material.dart';
 import 'dart:math';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -25,7 +26,20 @@ class _SplashScreenState extends State<SplashScreen>
     Future.delayed(const Duration(seconds: 4), () async {
       if (!mounted) return;
       final user = FirebaseAuth.instance.currentUser;
-      if (user != null && user.emailVerified) {
+      if (user != null) {
+        try { await user.reload(); } catch (_) {}
+        final refreshed = FirebaseAuth.instance.currentUser;
+        if (refreshed != null && !refreshed.emailVerified) {
+          if (mounted) {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (_) => const VerifyEmailScreen()),
+            );
+          }
+          return;
+        }
+      }
+      if (user != null && (FirebaseAuth.instance.currentUser?.emailVerified ?? false)) {
         try {
           final snap = await FirebaseDatabase.instanceFor(
             app: Firebase.app(),
