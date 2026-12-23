@@ -357,6 +357,29 @@ class _LoginScreenState extends State<LoginScreen> {
                     'New partner? Apply to drive here.',
                     style: TextStyle(color: Colors.white54, fontSize: 14),
                   ),
+                ),                const SizedBox(height: 32),
+
+                // BUILT BY FOOTER
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Built by',
+                        style: TextStyle(
+                          color: Colors.white54,
+                          fontSize: 12,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Image.asset(
+                        'assets/images/flising_tech_logo.png',
+                        height: 52,
+                        fit: BoxFit.contain,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
