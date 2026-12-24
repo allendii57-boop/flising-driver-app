@@ -2,7 +2,7 @@ name: flising_driver
 description: Premium ride hailing platform for drivers.
 publish_to: 'none'
 
-version: 2.3.52+7
+version: 2.3.53+8
 environment:
   sdk: '>=3.0.0 <4.0.0'
 

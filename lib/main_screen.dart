@@ -70,26 +70,66 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
 
   @override
   Future<void> _loadDelivery(String rideId) async {
-    final snap = await FirebaseDatabase.instanceFor(
-      app: Firebase.app(),
-      databaseURL: 'https://flising-default-rtdb.asia-southeast1.firebasedatabase.app',
-    ).ref('rides/$rideId').get();
-    if (!mounted || snap.value == null) return;
-    final d = snap.value as Map<dynamic, dynamic>;
-    setState(() {
-      _isDelivery = d['type'] == 'delivery';
-      _recipientPays = d['payer'] == 'recipient';
-      _recipientName = (d['recipientName'] ?? '').toString();
-      _recipientPhone = (d['recipientPhone'] ?? '').toString();
-      _parcelNote = (d['parcelNote'] ?? '').toString();
-      _deliveryPin = (d['deliveryPin'] ?? '').toString();
-    });
+    try {
+      final snap = await FirebaseDatabase.instanceFor(
+        app: Firebase.app(),
+        databaseURL: 'https://flising-default-rtdb.asia-southeast1.firebasedatabase.app',
+      ).ref('rides/$rideId').get().timeout(const Duration(seconds: 6));
+      if (!mounted || snap.value == null) return;
+      final d = snap.value as Map<dynamic, dynamic>;
+      setState(() {
+        _isDelivery = d['type'] == 'delivery';
+        _recipientPays = d['payer'] == 'recipient';
+        _recipientName = (d['recipientName'] ?? '').toString();
+        _recipientPhone = (d['recipientPhone'] ?? '').toString();
+        _parcelNote = (d['parcelNote'] ?? '').toString();
+        _deliveryPin = (d['deliveryPin'] ?? '').toString();
+      });
+    } catch (_) {}
   }
 
   Future<void> _callRecipient() async {
     if (_recipientPhone.isEmpty) return;
     await launchUrl(Uri(scheme: 'tel', path: _recipientPhone),
         mode: LaunchMode.externalApplication);
+  }
+
+  StreamSubscription<Position>? _sosLocationSub;
+  StreamSubscription<DatabaseEvent>? _sosStatusSub;
+
+  void _stopLiveSosTracking() {
+    _sosLocationSub?.cancel();
+    _sosLocationSub = null;
+    _sosStatusSub?.cancel();
+    _sosStatusSub = null;
+  }
+
+  void _startLiveSosTracking(DatabaseReference alertRef) {
+    _stopLiveSosTracking();
+    _sosStatusSub = alertRef.child('status').onValue.listen((ev) {
+      if (!mounted) {
+        _stopLiveSosTracking();
+        return;
+      }
+      final st = (ev.snapshot.value ?? '').toString().toUpperCase();
+      if (st != 'ACTIVE') _stopLiveSosTracking();
+    }, onError: (_) {});
+    _sosLocationSub = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 5,
+      ),
+    ).listen((pos) {
+      if (!mounted) {
+        _stopLiveSosTracking();
+        return;
+      }
+      alertRef.update({
+        'lat': pos.latitude,
+        'lng': pos.longitude,
+        'lastUpdated': ServerValue.timestamp,
+      }).catchError((_) {});
+    }, onError: (_) {});
   }
 
   Future<void> _openDriverSosSheet() async {
@@ -156,6 +196,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                           final user = FirebaseAuth.instance.currentUser;
                           String driverName = user?.displayName ?? user?.email ?? 'Driver';
                           String driverPhone = user?.phoneNumber ?? '';
+                          String driverPhoto = user?.photoURL ?? '';
                           if (user != null) {
                             try {
                               final dSnap = await db.ref('drivers/${user.uid}').get().timeout(const Duration(seconds: 2));
@@ -163,7 +204,8 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                                 final dm = dSnap.value as Map;
                                 final prof = dm['profile'] is Map ? dm['profile'] as Map : {};
                                 driverName = (prof['fullName'] ?? dm['name'] ?? driverName).toString();
-                                driverPhone = (prof['phone'] ?? dm['phone'] ?? driverPhone).toString();
+                                driverPhone = (prof['phone'] ?? prof['phoneNumber'] ?? dm['phone'] ?? driverPhone).toString();
+                                driverPhoto = (prof['profileImageUrl'] ?? dm['profileImageUrl'] ?? driverPhoto).toString();
                               }
                             } catch (_) {}
                           }
@@ -180,18 +222,21 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                               lng = last.longitude;
                             }
                           }
-                          await db.ref('sos_alerts').push().set({
+                          final alertRef = db.ref('sos_alerts').push();
+                          await alertRef.set({
                             'status': 'ACTIVE',
                             'role': 'driver',
                             'userId': user?.uid ?? '',
                             'userName': driverName,
                             'userPhone': driverPhone,
+                            'userPhoto': driverPhoto,
                             'rideId': _activeRideId ?? '',
                             'otherPartyName': _passengerName ?? 'Passenger',
                             'lat': lat,
                             'lng': lng,
                             'timestamp': ServerValue.timestamp,
                           });
+                          _startLiveSosTracking(alertRef);
                           if (ctx.mounted) Navigator.pop(ctx);
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -826,24 +871,26 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
   }
 
   Future<void> _navigateToDropoff(String rideId) async {
-    final snap = await FirebaseDatabase.instanceFor(
-      app: Firebase.app(),
-      databaseURL:
-          'https://flising-default-rtdb.asia-southeast1.firebasedatabase.app',
-    ).ref('rides/$rideId').get();
-    if (snap.value == null) return;
-    final data = snap.value as Map<dynamic, dynamic>;
-    final lat = data['dropoffLat'];
-    final lng = data['dropoffLng'];
-    if (lat == null || lng == null) return;
-    final url = Uri.parse('google.navigation:q=$lat,$lng&mode=d');
-    if (await canLaunchUrl(url)) {
-      await launchUrl(url);
-    } else {
-      final fallback = Uri.parse(
-          'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving');
-      await launchUrl(fallback, mode: LaunchMode.externalApplication);
-    }
+    try {
+      final snap = await FirebaseDatabase.instanceFor(
+        app: Firebase.app(),
+        databaseURL:
+            'https://flising-default-rtdb.asia-southeast1.firebasedatabase.app',
+      ).ref('rides/$rideId').get().timeout(const Duration(seconds: 6));
+      if (snap.value == null) return;
+      final data = snap.value as Map<dynamic, dynamic>;
+      final lat = data['dropoffLat'];
+      final lng = data['dropoffLng'];
+      if (lat == null || lng == null) return;
+      final url = Uri.parse('google.navigation:q=$lat,$lng&mode=d');
+      if (await canLaunchUrl(url)) {
+        await launchUrl(url);
+      } else {
+        final fallback = Uri.parse(
+            'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving');
+        await launchUrl(fallback, mode: LaunchMode.externalApplication);
+      }
+    } catch (_) {}
   }
 
   void _listenForCancellations(String rideId) {
@@ -962,15 +1009,15 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
       return;
     }
 
+    if (mounted) {
+      setState(() {
+        _activeRideStatus = newStatus;
+        if (newStatus == 'IN_PROGRESS') _stopWatchingIncomingCall();
+      });
+    }
     try {
       await dbRef.child('rides/$rideId').update({'status': newStatus}).timeout(const Duration(seconds: 8));
     } catch (_) {}
-
-    if (!mounted) return;
-    setState(() {
-      _activeRideStatus = newStatus;
-      if (newStatus == 'IN_PROGRESS') _stopWatchingIncomingCall();
-    });
   }
 
   void _toggleStatus() async {
@@ -1217,25 +1264,27 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                                   ],
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              GestureDetector(
-                                onTap: _openDriverSosSheet,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFD32F2F),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(Icons.warning_amber_rounded, color: Colors.white, size: 14),
-                                      SizedBox(width: 4),
-                                      Text("SOS", style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-                                    ],
+                              if (_activeRideStatus == 'IN_PROGRESS') ...[
+                                const SizedBox(width: 8),
+                                GestureDetector(
+                                  onTap: _openDriverSosSheet,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFD32F2F),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.warning_amber_rounded, color: Colors.white, size: 14),
+                                        SizedBox(width: 4),
+                                        Text("SOS", style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                                      ],
+                                    ),
                                   ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                           const SizedBox(height: 8),
