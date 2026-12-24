@@ -288,6 +288,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
     final String id = bestId!;
     final Map r = best!;
     setState(() {
+      selectedView = 1;
       _activeRideId = id;
       _activeRideStatus = r['status'].toString();
       _passengerPickup = (r['pickupText'] ?? '').toString();
@@ -791,6 +792,7 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
 
       if (!mounted) return;
       setState(() {
+        selectedView = 1;
         _activeRideId = rideId; _watchIncomingCall(rideId); _loadDelivery(rideId);
         _activeRideStatus = 'ACCEPTED';
         _passengerPickup = pickup;
@@ -865,7 +867,23 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
       if (event.snapshot.exists) {
         final data = event.snapshot.value as Map<dynamic, dynamic>;
         final st = (data['status'] ?? '').toString();
-        if (st.startsWith('CANCELLED') || st == 'TIMEOUT' || st == 'EXPIRED' || st == 'IGNORED') {
+        if (st == 'COMPLETED' || st == 'RATED' || st == 'CANCELLED_SYSTEM_CLEANUP') {
+          setState(() {
+            _activeRideId = null; _stopWatchingIncomingCall(); _isDelivery = false;
+            _activeRideStatus = 'IDLE';
+            _passengerName = null;
+            _passengerPhoto = null;
+          });
+          _activeRideListener?.cancel();
+          User? currentUser = FirebaseAuth.instance.currentUser;
+          FirebaseDatabase.instanceFor(
+            app: Firebase.app(),
+            databaseURL:
+                'https://flising-default-rtdb.asia-southeast1.firebasedatabase.app',
+          ).ref().child('drivers/${currentUser?.uid}/currentRideId').remove();
+          return;
+        }
+        if (st == 'CANCELLED' || st == 'CANCELLED_BY_PASSENGER' || st == 'TIMEOUT' || st == 'EXPIRED' || st == 'IGNORED') {
           setState(() {
             _activeRideId = null; _stopWatchingIncomingCall(); _isDelivery = false;
             _activeRideStatus = 'IDLE';
@@ -913,7 +931,8 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
   }
 
   void _updateMeter(String newStatus) async {
-    if (_activeRideId == null) return;
+    final rideId = _activeRideId;
+    if (rideId == null) return;
     User? currentUser = FirebaseAuth.instance.currentUser;
     final dbRef = FirebaseDatabase.instanceFor(
       app: Firebase.app(),
@@ -921,26 +940,36 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
           'https://flising-default-rtdb.asia-southeast1.firebasedatabase.app',
     ).ref();
 
-    await dbRef.child('rides/$_activeRideId').update({'status': newStatus});
-
     if (newStatus == 'COMPLETED') {
-      await dbRef
-          .child('drivers/${currentUser?.uid}/currentRideId')
-          .remove();
+      _activeRideListener?.cancel();
+      _activeRideListener = null;
+      _stopWatchingIncomingCall();
+      if (mounted) {
+        setState(() {
+          _activeRideId = null;
+          _isDelivery = false;
+          _activeRideStatus = 'IDLE';
+          _passengerName = null;
+          _passengerPhoto = null;
+        });
+      }
+      try {
+        await dbRef.child('rides/$rideId').update({'status': 'COMPLETED'}).timeout(const Duration(seconds: 8));
+        if (currentUser != null) {
+          await dbRef.child('drivers/${currentUser.uid}/currentRideId').remove().timeout(const Duration(seconds: 8));
+        }
+      } catch (_) {}
+      return;
     }
+
+    try {
+      await dbRef.child('rides/$rideId').update({'status': newStatus}).timeout(const Duration(seconds: 8));
+    } catch (_) {}
 
     if (!mounted) return;
     setState(() {
-      if (newStatus == 'COMPLETED') {
-        _activeRideId = null; _stopWatchingIncomingCall(); _isDelivery = false;
-        _activeRideStatus = 'IDLE';
-        _passengerName = null;
-        _passengerPhoto = null;
-        _activeRideListener?.cancel();
-      } else {
-        _activeRideStatus = newStatus;
-        if (newStatus == 'IN_PROGRESS') _stopWatchingIncomingCall();
-      }
+      _activeRideStatus = newStatus;
+      if (newStatus == 'IN_PROGRESS') _stopWatchingIncomingCall();
     });
   }
 
@@ -1128,174 +1157,205 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
           if (_activeRideStatus != 'IDLE')
             Align(
               alignment: Alignment.bottomCenter,
-              child: Container(
-                margin: const EdgeInsets.all(20),
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: darkSurface,
-                  borderRadius: BorderRadius.circular(24),
-                  border:
-                      Border.all(color: flisingOrange, width: 1.5),
-                  boxShadow: [
-                    BoxShadow(
-                        color: flisingOrange.withOpacity(0.15),
-                        blurRadius: 20,
-                        spreadRadius: 2)
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 25,
-                          backgroundColor:
-                              flisingOrange.withOpacity(0.2),
-                          backgroundImage: _passengerPhoto != null
-                              ? NetworkImage(_passengerPhoto!)
-                              : null,
-                          child: _passengerPhoto == null
-                              ? Icon(Icons.person,
-                                  color: flisingOrange, size: 30)
-                              : null,
-                        ),
-                        const SizedBox(width: 15),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
+              child: SafeArea(
+                top: false,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(context).size.height * 0.48,
+                  ),
+                  child: Container(
+                    margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                    decoration: BoxDecoration(
+                      color: darkSurface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: flisingOrange, width: 1.5),
+                      boxShadow: [
+                        BoxShadow(
+                            color: flisingOrange.withOpacity(0.15),
+                            blurRadius: 16,
+                            spreadRadius: 1)
+                      ],
+                    ),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
                             children: [
-                              const Text("Passenger",
-                                  style: TextStyle(
-                                      color: Colors.white54,
-                                      fontSize: 12)),
-                              Text(
-                                _passengerName ?? "Flising User",
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
+                              CircleAvatar(
+                                radius: 18,
+                                backgroundColor: flisingOrange.withOpacity(0.2),
+                                backgroundImage: _passengerPhoto != null
+                                    ? NetworkImage(_passengerPhoto!)
+                                    : null,
+                                child: _passengerPhoto == null
+                                    ? Icon(Icons.person, color: flisingOrange, size: 20)
+                                    : null,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(_isDelivery ? "Delivery Sender" : "Passenger",
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            color: Colors.white54,
+                                            fontSize: 11)),
+                                    Text(
+                                      _passengerName ?? "Flising User",
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              GestureDetector(
+                                onTap: _openDriverSosSheet,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFD32F2F),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.warning_amber_rounded, color: Colors.white, size: 14),
+                                      SizedBox(width: 4),
+                                      Text("SOS", style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                        ),
-
-                        if (_activeRideStatus == 'ACCEPTED') ...[
-                          GestureDetector(
-                            onTap: () {
-                              if (_activeRideId == null) return;
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => DriverChatScreen(
-                                    rideId: _activeRideId!,
-                                    otherPersonName: _passengerName ?? 'Passenger',
-                                    otherPersonPhoto: _passengerPhoto,
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              if (_activeRideStatus == 'ACCEPTED') ...[
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      if (_activeRideId == null) return;
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => DriverChatScreen(
+                                            rideId: _activeRideId!,
+                                            otherPersonName: _passengerName ?? 'Passenger',
+                                            otherPersonPhoto: _passengerPhoto,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(vertical: 7),
+                                      decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(10)),
+                                      child: const Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(Icons.chat, color: Colors.white, size: 15),
+                                          SizedBox(width: 6),
+                                          Text("Chat", style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              );
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(10),
-                              margin: const EdgeInsets.only(right: 8),
-                              decoration: const BoxDecoration(color: Colors.black, shape: BoxShape.circle),
-                              child: const Icon(Icons.chat, color: Colors.white, size: 20),
-                            ),
-                          ),
-                          GestureDetector(
-                            onTap: () {
-                              if (_activeRideId == null) return;
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => DriverCallScreen(
-                                    rideId: _activeRideId!,
-                                    otherPersonName: _passengerName ?? 'Passenger',
-                                    otherPersonPhoto: _passengerPhoto,
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      if (_activeRideId == null) return;
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => DriverCallScreen(
+                                            rideId: _activeRideId!,
+                                            otherPersonName: _passengerName ?? 'Passenger',
+                                            otherPersonPhoto: _passengerPhoto,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(vertical: 7),
+                                      decoration: BoxDecoration(color: onlineGreen.withOpacity(0.2), borderRadius: BorderRadius.circular(10)),
+                                      child: Row(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(Icons.phone, color: onlineGreen, size: 15),
+                                          const SizedBox(width: 6),
+                                          Text("Call", style: TextStyle(color: onlineGreen, fontSize: 12, fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              );
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(color: onlineGreen.withOpacity(0.2), shape: BoxShape.circle),
-                              child: Icon(Icons.phone, color: onlineGreen, size: 22),
-                            ),
-                          ),
-                        ] else ...[
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(12)),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.lock_outline, color: Colors.white54, size: 14),
-                                SizedBox(width: 4),
-                                Text("Calls locked on trip", style: TextStyle(color: Colors.white54, fontSize: 11)),
+                              ] else ...[
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(10)),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.lock_outline, color: Colors.white54, size: 13),
+                                      SizedBox(width: 4),
+                                      Text("Calls locked on trip", style: TextStyle(color: Colors.white54, fontSize: 11)),
+                                    ],
+                                  ),
+                                ),
                               ],
-                            ),
+                            ],
                           ),
-                        ],
-                      const SizedBox(width: 8),
-                        GestureDetector(
-                          onTap: _openDriverSosSheet,
-                          child: Container(
+                          const SizedBox(height: 8),
+                          Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFD32F2F),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
+                                color: Colors.black,
+                                borderRadius: BorderRadius.circular(10)),
+                            child: Column(
                               children: [
-                                Icon(Icons.warning_amber_rounded, color: Colors.white, size: 15),
-                                SizedBox(width: 4),
-                                Text("SOS", style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                                Row(children: [
+                                  const Icon(Icons.my_location,
+                                      color: Colors.blueAccent, size: 14),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                      child: Text(_passengerPickup,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12)))
+                                ]),
+                                const Padding(
+                                    padding: EdgeInsets.symmetric(vertical: 5),
+                                    child: Divider(color: Colors.white24, height: 1)),
+                                Row(children: [
+                                  Icon(Icons.location_on,
+                                      color: flisingOrange, size: 14),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                      child: Text(_passengerDropoff,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12)))
+                                ]),
                               ],
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                          color: Colors.black,
-                          borderRadius: BorderRadius.circular(12)),
-                      child: Column(
-                        children: [
-                          Row(children: [
-                            const Icon(Icons.my_location,
-                                color: Colors.blueAccent, size: 16),
-                            const SizedBox(width: 10),
-                            Expanded(
-                                child: Text(_passengerPickup,
-                                    style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 13)))
-                          ]),
-                          const Padding(
-                              padding:
-                                  EdgeInsets.symmetric(vertical: 6),
-                              child: Divider(
-                                  color: Colors.white24, height: 1)),
-                          Row(children: [
-                            Icon(Icons.location_on,
-                                color: flisingOrange, size: 16),
-                            const SizedBox(width: 10),
-                            Expanded(
-                                child: Text(_passengerDropoff,
-                                    style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 13)))
-                          ]),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
+                          const SizedBox(height: 8),
                     if (_isDelivery)
                       Container(
                         margin: const EdgeInsets.only(bottom: 12),
@@ -1356,9 +1416,8 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                           if (_activeRideStatus == 'ACCEPTED') {
                             _updateMeter('IN_PROGRESS');
                             _navigateToDropoff(_activeRideId!);
-                          } else if (_activeRideStatus ==
-                              'IN_PROGRESS') {
-                            if (_isDelivery) { _askDeliveryPin(); } else { _updateMeter('COMPLETED'); }
+                          } else if (_activeRideStatus == 'IN_PROGRESS') {
+                            _updateMeter('COMPLETED');
                           }
                         },
                         style: ElevatedButton.styleFrom(
@@ -1366,26 +1425,27 @@ class _DriverMainScreenState extends State<DriverMainScreen> {
                               _activeRideStatus == 'ACCEPTED'
                                   ? flisingOrange
                                   : onlineGreen,
-                          padding: const EdgeInsets.symmetric(
-                              vertical: 16),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
                           shape: RoundedRectangleBorder(
-                              borderRadius:
-                                  BorderRadius.circular(12)),
+                              borderRadius: BorderRadius.circular(12)),
                           elevation: 0,
                         ),
                         child: Text(
                           _activeRideStatus == 'ACCEPTED'
                               ? (_isDelivery ? 'PARCEL PICKED UP' : 'PICKUP PASSENGER')
-                              : (_isDelivery ? 'ENTER DELIVERY PIN' : 'END RIDE & COLLECT FARE'),
+                              : (_isDelivery ? 'COMPLETE DELIVERY & COLLECT FARE' : 'END RIDE & COLLECT FARE'),
                           style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                              letterSpacing: 1.0),
+                              fontSize: 14,
+                              letterSpacing: 0.8),
                         ),
                       ),
                     ),
-                  ],
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
