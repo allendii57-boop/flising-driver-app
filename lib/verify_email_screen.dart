@@ -1,3 +1,4 @@
+import 'welcome_email_service.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -74,7 +75,9 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       await user.reload();
       final refreshed = FirebaseAuth.instance.currentUser;
       if (refreshed != null && refreshed.emailVerified) {
+        _isChecking = true;
         _checkTimer?.cancel();
+        _cooldownTimer?.cancel();
         final snap = await FirebaseDatabase.instanceFor(
           app: Firebase.app(),
           databaseURL:
@@ -87,6 +90,8 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
         if (!mounted) return;
         if (snap.exists &&
             !(snap.value is Map && (snap.value as Map)['deleted'] == true)) {
+          await WelcomeEmailService.sendIfNeeded(refreshed);
+          if (!mounted) return;
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(builder: (_) => const DriverMainScreen()),

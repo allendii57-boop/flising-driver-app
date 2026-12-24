@@ -1,3 +1,4 @@
+import 'welcome_email_service.dart';
 import 'verify_email_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -109,6 +110,7 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
+      await WelcomeEmailService.sendIfNeeded(refreshed);
       if (!mounted) return;
       Navigator.pushReplacement(
         context,

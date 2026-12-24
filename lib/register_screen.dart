@@ -152,6 +152,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         'pendingApproval': false,
         'vehicleType': 'car',
         'isOnline': false,
+        'welcomeEmailSent': false,
         'registeredAt': ServerValue.timestamp,
       });
       await userCredential.user?.sendEmailVerification();
