@@ -195,7 +195,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final bool canEditAll = !_isPending && !_isVerified;
+    final bool canEditAll = !_isVerified;
     final bool canEditVehicle = canEditAll || _isChangingCar;
     final bool canSubmit = canEditVehicle &&
         (_profileFile != null || _profileUrl != null) &&
@@ -218,7 +218,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
                 children: [
                   _buildStatusBanner(),
                   const SizedBox(height: 24),
-                  if ((_isVerified || _isPending) && !_isChangingCar)
+                  if (_isVerified && !_isChangingCar)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 20),
                       child: SizedBox(
@@ -283,7 +283,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
                       ),
                       child: _isSubmitting
                           ? const CircularProgressIndicator(color: Colors.white)
-                          : Text(_isChangingCar ? 'SUBMIT NEW VEHICLE DETAILS' : 'SUBMIT FOR REVIEW',
+                          : Text(_isChangingCar ? 'SUBMIT NEW VEHICLE DETAILS' : (_isPending ? 'UPDATE & RESUBMIT FOR REVIEW' : 'SUBMIT FOR REVIEW'),
                               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
                     ),
                 ],
